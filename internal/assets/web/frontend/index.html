@@ -9,7 +9,7 @@
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon.svg">
     <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon.svg">
-    <link rel="apple-touch-icon" href="/static/logo.svg">
+    <link rel="apple-touch-icon" href="/logo.png">
     
     <!-- PWA Manifest (served from root so the service worker does not cache a stale app name) -->
     <link rel="manifest" href="/manifest.json">
@@ -1119,7 +1119,7 @@
             <div class="icon-rail">
                 <!-- Logo -->
                 <img 
-                    src="/static/logo.svg" 
+                    src="/static/logo.png" 
                     alt="__APP_NAME__" 
                     class="icon-rail-logo"
                     @click="goHome()"
@@ -1380,37 +1380,9 @@
                         </div>
                         
                         <div class="text-xs px-2 py-1 mb-2" style="color: var(--text-tertiary);">
-                            <div class="flex items-center justify-between mb-1">
-                                <span x-text="t('sidebar.folders_and_notes')"></span>
-                                <div class="flex gap-0.5">
-                                    <button
-                                        @click="cycleSortMode()"
-                                        class="text-xs px-1.5 py-0.5 rounded transition-all hover:scale-110"
-                                        :title="t('sidebar.sort_' + sortMode)"
-                                        style="opacity: 0.7;"
-                                        onmouseover="this.style.opacity='1'"
-                                        onmouseout="this.style.opacity='0.7'"
-                                    ><span x-text="getSortIcon()"></span></button>
-                                    <button
-                                        @click="expandAllFolders()"
-                                        class="text-xs px-1.5 py-0.5 rounded transition-all hover:scale-110"
-                                        :title="t('sidebar.expand_all')"
-                                        style="opacity: 0.7;"
-                                        onmouseover="this.style.opacity='1'"
-                                        onmouseout="this.style.opacity='0.7'"
-                                    >📂</button>
-                                    <button 
-                                        @click="collapseAllFolders()"
-                                        class="text-xs px-1.5 py-0.5 rounded transition-all hover:scale-110"
-                                        :title="t('sidebar.collapse_all')"
-                                        style="opacity: 0.7;"
-                                        onmouseover="this.style.opacity='1'"
-                                        onmouseout="this.style.opacity='0.7'"
-                                    >📁</button>
-                                </div>
-                            </div>
-                            <!-- Dual-purpose: hint text OR root drop zone when dragging -->
+                            <!-- Root drop zone (only visible while dragging) -->
                             <div 
+                                x-show="draggedItem"
                                 class="text-xs px-2 py-1 mb-2 rounded transition-all font-medium text-center"
                                 :class="{
                                     'border-2 border-dashed bg-accent-light': draggedItem && dragOverFolder === '',
@@ -1429,7 +1401,6 @@
                                 @drop="if(draggedItem) onFolderDrop('')"
                                 style="height: 28px; line-height: 20px; display: flex; align-items: center; justify-content: center;"
                             >
-                                <span x-show="!draggedItem" x-text="t('sidebar.drag_hint')"></span>
                                 <span x-show="draggedItem" x-text="t('sidebar.root_folder')"></span>
                             </div>
                         </div>
@@ -2034,56 +2005,6 @@
                     <span class="mx-1">·</span>
                     <span x-text="'v' + appVersion"></span>
                                 </div>
-                    <a 
-                        href="https://www.notediscovery.com" 
-                        target="_blank" 
-                        rel="noopener noreferrer"
-                                    class="text-xs hover:underline"
-                        style="color: var(--accent-primary);"
-                    >
-                                    notediscovery.com
-                    </a>
-                    <!-- Ko-fi support link (hidden if ALREADY_DONATED=true) -->
-                    <template x-if="!alreadyDonated">
-                        <div class="mt-3 flex flex-col gap-2 items-center">
-                            <a 
-                                href="https://ko-fi.com/gamosoft" 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full transition-all hover:scale-105"
-                                style="background-color: #ff5e5b; color: white;"
-                            >
-                                <span>☕</span>
-                                <span x-text="t('support.enjoying_demo')"></span>
-                            </a>
-                            <!-- PikaPods deploy button -->
-                            <a 
-                                href="https://www.pikapods.com/pods?run=notediscovery" 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                class="inline-flex items-center transition-all hover:scale-105"
-                            >
-                                <!-- Served locally so opening Settings makes no third-party request -->
-                                <img src="/static/pikapods-run-button.svg" alt="Run on PikaPods" style="height: 28px;">
-                            </a>
-                            <!-- Link to hide these buttons -->
-                            <a 
-                                href="https://github.com/gamosoft/NoteDiscovery/blob/main/documentation/ENVIRONMENT_VARIABLES.md#support" 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                class="text-[10px] opacity-50 hover:opacity-100 transition-opacity"
-                                style="color: var(--text-tertiary);"
-                            >
-                                hide these buttons
-                            </a>
-                        </div>
-                    </template>
-                    <!-- Thank you message (shown when ALREADY_DONATED=true) -->
-                    <template x-if="alreadyDonated">
-                        <div class="mt-3 text-[10px] opacity-50 hover:opacity-100 transition-opacity text-center" style="color: var(--text-tertiary);">
-                            <span x-text="t('support.thank_you')"></span>
-                        </div>
-                    </template>
                 </div>
             </div>
                     </div>
@@ -2468,7 +2389,7 @@
                 <!-- Editor Area -->
                 <div class="flex-1 flex flex-col overflow-hidden" :class="{'zen-editor-container': zenMode}" style="background-color: var(--bg-primary);">
                     <!-- Toolbar -->
-                    <div class="px-4 py-3 flex items-center justify-between mobile-toolbar zen-hide" style="background-color: var(--bg-secondary); border-bottom: 1px solid var(--border-primary);">
+                    <div class="px-4 py-1.5 flex items-center justify-between mobile-toolbar zen-hide" style="background-color: var(--bg-secondary); border-bottom: 1px solid var(--border-primary);">
                         <div class="flex items-center space-x-2">
                             <!-- Mobile Menu Button -->
                             <button 

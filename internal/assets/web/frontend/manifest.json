@@ -10,21 +10,21 @@
   "scope": "/",
   "icons": [
     {
-      "src": "/static/logo.svg",
+      "src": "/static/logo.png",
       "sizes": "any",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/logo.svg",
+      "src": "/static/logo.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/static/logo.svg",
+      "src": "/static/logo.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ],
