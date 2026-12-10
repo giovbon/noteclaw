@@ -1,0 +1,34 @@
+services:
+  noteclaw:
+    image: noteclaw:local
+    # Para usar imagem publicada (após push para registry), descomente uma das linhas abaixo:
+    # image: ghcr.io/${DOCKER_USER:-seu-usuario}/noteclaw:latest
+    # image: ${DOCKER_USER:-seu-usuario}/noteclaw:latest
+    container_name: noteclaw
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - NOTES_DIR=/data
+      - PORT=8000
+      - APP_NAME=NoteDiscovery
+      # Descomente e configure para habilitar autenticação:
+      # - AUTHENTICATION_ENABLED=true
+      # - AUTHENTICATION_PASSWORD=sua-senha-segura
+      # - AUTHENTICATION_SECRET_KEY=gere-com-python-c-secrets-token_hex-32
+      # - SHARE_PUBLIC_ORIGIN=https://seu-dominio.com
+      # - MCP_ENABLED=true
+      # - AUTHENTICATION_API_KEY=sua-api-key
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+networks:
+  default:
+    name: noteclaw-network

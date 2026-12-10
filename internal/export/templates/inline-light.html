@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@@ND_TITLE@@</title>
+    
+    <!-- Highlight.js for code syntax highlighting -->
+    <link rel="stylesheet" href="/static/vendor/highlight.js/styles/github.min.css">
+    <script src="/static/vendor/highlight.js/highlight.min.js"></script>
+    
+    <!-- Marked.js for markdown parsing -->
+    <script src="/static/vendor/marked/marked.min.js"></script>
+    
+    <!-- DOMPurify for HTML sanitization (XSS prevention) -->
+    <script src="/static/vendor/dompurify/purify.min.js"></script>
+    
+    <!-- MathJax for LaTeX math rendering -->
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['\\(', '\\)'], ['$', '$']],
+                displayMath: [['\\[', '\\]'], ['$$', '$$']],
+                processEscapes: true,
+                processEnvironments: true
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+            },
+            startup: {
+                pageReady: () => {
+                    return MathJax.startup.defaultPageReady().then(() => {
+                        // Highlight code blocks after MathJax is done
+                        document.querySelectorAll('pre code:not(.language-mermaid)').forEach((block) => {
+                            hljs.highlightElement(block);
+                        });
+                    });
+                }
+            }
+        };
+    </script>
+    <script src="/static/vendor/mathjax/tex-mml-chtml.js"></script>
+    
+    <!-- Mermaid.js for diagrams -->
+    <script type="module">
+        import mermaid from '/static/vendor/mermaid/mermaid.esm.min.mjs';
+        mermaid.initialize({ 
+            startOnLoad: false,
+            theme: 'default',
+            securityLevel: 'strict',
+            fontFamily: 'inherit',
+            flowchart: { useMaxWidth: true },
+            sequence: { useMaxWidth: true },
+            gantt: { useMaxWidth: true },
+            state: { useMaxWidth: true },
+            er: { useMaxWidth: true },
+            pie: { useMaxWidth: true },
+            mindmap: { useMaxWidth: true },
+            gitGraph: { useMaxWidth: true }
+        });
+        
+        // Render Mermaid diagrams after page load
+        document.addEventListener('DOMContentLoaded', async () => {
+            const mermaidBlocks = document.querySelectorAll('pre code.language-mermaid');
+            for (let i = 0; i < mermaidBlocks.length; i++) {
+                const block = mermaidBlocks[i];
+                const pre = block.parentElement;
+                try {
+                    const code = block.textContent;
+                    const id = 'mermaid-diagram-' + i;
+                    const { svg } = await mermaid.render(id, code);
+                    const container = document.createElement('div');
+                    container.className = 'mermaid-rendered';
+                    container.style.cssText = 'background-color: transparent; padding: 20px; text-align: center; overflow-x: auto;';
+                    container.innerHTML = svg;
+                    pre.parentElement.replaceChild(container, pre);
+                } catch (error) {
+                    console.error('Mermaid rendering error:', error);
+                }
+            }
+        });
+    </script>
+    
+    <style>
+        /* Theme CSS */
+        @@ND_THEMECSS@@
+        
+        /* Base styles */
+        * {
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 2rem;
+            max-width: 900px;
+            margin-left: auto;
+            margin-right: auto;
+            background-color: var(--bg-primary, #ffffff);
+            color: var(--text-primary, #333333);
+        }
+        
+        /* Same element styles as the in-app preview */
+        @@ND_PREVIEW_CSS@@
+        
+        /* Copy button for code blocks */
+        .markdown-preview pre {
+            position: relative;
+        }
+        
+        .copy-btn {
+            position: absolute;
+            top: 0.5rem;
+            right: 0.5rem;
+            padding: 0.25rem 0.5rem;
+            font-size: 0.75rem;
+            background-color: var(--bg-secondary, #e1e4e8);
+            color: var(--text-secondary, #586069);
+            border: 1px solid var(--border-primary, #d0d7de);
+            border-radius: 0.25rem;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        
+        .markdown-preview pre:hover .copy-btn {
+            opacity: 1;
+        }
+        
+        .copy-btn:hover {
+            background-color: var(--accent-primary, #0366d6);
+            color: white;
+            border-color: var(--accent-primary, #0366d6);
+        }
+        
+        .copy-btn.copied {
+            background-color: #10b981;
+            color: white;
+            border-color: #10b981;
+        }
+        
+        @media (max-width: 768px) {
+            body {
+                padding: 1rem;
+            }
+        }
+        
+        @media print {
+            body {
+                padding: 0.5in;
+                max-width: none;
+            }
+            .print-toolbar {
+                display: none !important;
+            }
+        }
+        
+        /* Print toolbar (only shown in preview mode) */
+        .print-toolbar {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            z-index: 1000;
+            display: flex;
+            gap: 0.5rem;
+            background: var(--bg-secondary, #f8f9fa);
+            padding: 0.5rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+            border: 1px solid var(--border-primary, #dee2e6);
+        }
+        
+        .print-toolbar button {
+            display: flex;
+            align-items: center;
+            gap: 0.375rem;
+            padding: 0.5rem 0.75rem;
+            border: 1px solid var(--border-primary, #dee2e6);
+            border-radius: 0.375rem;
+            background: var(--bg-primary, #ffffff);
+            color: var(--text-primary, #333333);
+            cursor: pointer;
+            font-size: 0.875rem;
+            font-family: inherit;
+            transition: background-color 0.15s, border-color 0.15s;
+        }
+        
+        .print-toolbar button:hover {
+            background: var(--bg-tertiary, #e9ecef);
+            border-color: var(--accent-primary, #0366d6);
+        }
+        
+        .print-toolbar button svg {
+            width: 1rem;
+            height: 1rem;
+        }
+    </style>
+</head>
+<body>
+    
+    <div class="print-toolbar">
+        <button onclick="window.print()" title="Print">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path>
+            </svg>
+            Print
+        </button>
+        <button onclick="window.close()" title="Close">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+            Close
+        </button>
+    </div>
+
+    <div class="markdown-preview" id="content"></div>
+
+    <script>
+        // Protect LaTeX delimiters \(...\) and \[...\] from marked.js escaping
+        marked.use({
+            extensions: [{
+                name: 'protectLatexMath',
+                level: 'inline',
+                start(src) { return src.match(/\\[\(\[]/)?.index; },
+                tokenizer(src) {
+                    const match = src.match(/^(\\[\(\[])([\s\S]*?)(\\[\)\]])/);
+                    if (match) {
+                        return { type: 'html', raw: match[0], text: match[0] };
+                    }
+                }
+            }]
+        });
+
+        // Configure marked
+        marked.setOptions({
+            gfm: true,
+            breaks: true,
+            headerIds: true,
+            mangle: false
+        });
+
+        // Raw markdown content
+        const markdown = `@@ND_CONTENT@@`;
+
+        // GFM/GLFM callouts. Runs BEFORE code-block extraction so fences
+        // nested in a callout blockquote lose their `> ` prefix on the closer
+        // — otherwise the restored block sits inside <div class="callout-body">
+        // without a valid CommonMark fence closer and runs unclosed.
+        // Fence-aware so literal `> [!TIP]` inside a top-level code block
+        // is not misread. Mirrors the in-app preview preprocessor.
+        let processed;
+        {
+            const CALLOUT_RE = /^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i;
+            const CALLOUT_ICONS = { note: 'ℹ️', tip: '💡', important: '❗', warning: '⚠️', caution: '🛑' };
+            const CALLOUT_TITLES = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' };
+            const FENCE_OPEN_RE = /^\s{0,3}(`{3,}|~{3,})/;
+            const escapeAttr = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+            const srcLines = markdown.split('\n');
+            const outLines = [];
+            let li = 0;
+            let fenceChar = null;
+            let fenceLen = 0;
+            while (li < srcLines.length) {
+                const line = srcLines[li];
+                if (fenceChar) {
+                    outLines.push(line);
+                    const closeRe = new RegExp('^\\s{0,3}' + (fenceChar === '`' ? '`' : '~') + '{' + fenceLen + ',}\\s*$');
+                    if (closeRe.test(line)) { fenceChar = null; fenceLen = 0; }
+                    li++;
+                    continue;
+                }
+                const fenceOpen = line.match(FENCE_OPEN_RE);
+                if (fenceOpen) {
+                    fenceChar = fenceOpen[1][0];
+                    fenceLen = fenceOpen[1].length;
+                    outLines.push(line);
+                    li++;
+                    continue;
+                }
+                const m = line.match(CALLOUT_RE);
+                if (!m) { outLines.push(line); li++; continue; }
+                const type = m[1].toLowerCase();
+                const title = escapeAttr((m[2] || '').trim() || CALLOUT_TITLES[type]);
+                const icon = CALLOUT_ICONS[type];
+                const bodyLines = [];
+                li++;
+                while (li < srcLines.length && srcLines[li].startsWith('>')) {
+                    bodyLines.push(srcLines[li].replace(/^>\s?/, ''));
+                    li++;
+                }
+                outLines.push(
+                    '',
+                    '<div class="callout callout-' + type + '">',
+                    '<div class="callout-title"><span class="callout-icon" aria-hidden="true">' + icon + '</span><span class="callout-title-text">' + title + '</span></div>',
+                    '<div class="callout-body">',
+                    '',
+                    bodyLines.join('\n'),
+                    '',
+                    '</div>',
+                    '</div>',
+                    ''
+                );
+            }
+            processed = outLines.join('\n');
+
+            // Escape same-line block-starters after a task marker so they
+            // render as literal text. Matches Obsidian. Issue #247.
+            processed = processed.replace(
+                /^(\s*[-*+]\s+\[[xX ]\]\s+)(\d+)\.(\s)/gm,
+                '$1$2\\.$3'
+            );
+            processed = processed.replace(
+                /^(\s*[-*+]\s+\[[xX ]\]\s+)([#>*+\-])(\s)/gm,
+                '$1\\$2$3'
+            );
+        }
+
+        // Render markdown with XSS sanitization
+        // DOMPurify strips scripts, iframes, and event handlers while allowing safe HTML/SVG
+        const rawHtml = marked.parse(processed);
+        const safeHtml = DOMPurify.sanitize(rawHtml);
+        document.getElementById('content').innerHTML = safeHtml;
+
+        // Apply Obsidian-style inline image sizing to images whose alt text
+        // carries a `|<w>` or `|<w>x<h>` suffix. Wikilink images with a size
+        // were already emitted with width/height attributes server-side; this
+        // walker handles the standard-markdown case `![alt|100](x)`. Mirrors
+        // parseImageSizeSpec() in frontend/app.js (allowSolo=false here, since
+        // standard markdown `![100](x)` should stay as alt="100").
+        document.querySelectorAll('.markdown-preview img').forEach(img => {
+            const rawAlt = img.getAttribute('alt') || '';
+            const idx = rawAlt.lastIndexOf('|');
+            if (idx === -1) return;
+            const size = rawAlt.slice(idx + 1).trim();
+            const m = size.match(/^(\d+)(?:[xX](\d+))?$/);
+            if (!m) return;
+            const w = parseInt(m[1], 10);
+            const h = m[2] !== undefined ? parseInt(m[2], 10) : null;
+            if (w > 0 && !img.hasAttribute('width')) {
+                img.setAttribute('width', String(w));
+                img.style.width = w + 'px';
+            }
+            if (h !== null && h > 0 && !img.hasAttribute('height')) {
+                img.setAttribute('height', String(h));
+                img.style.height = h + 'px';
+            }
+            const cleanAlt = rawAlt.slice(0, idx).trim();
+            img.setAttribute('alt', cleanAlt);
+            if (img.getAttribute('title') === rawAlt) img.setAttribute('title', cleanAlt);
+        });
+        
+        // Typeset math after content is inserted
+        if (typeof MathJax !== 'undefined' && MathJax.typeset) {
+            MathJax.typeset();
+        }
+        
+        // Add copy buttons to code blocks
+        document.querySelectorAll('.markdown-preview pre').forEach(pre => {
+            const btn = document.createElement('button');
+            btn.className = 'copy-btn';
+            btn.textContent = 'Copy';
+            btn.addEventListener('click', async () => {
+                const code = pre.querySelector('code');
+                if (code) {
+                    try {
+                        await navigator.clipboard.writeText(code.textContent);
+                        btn.textContent = 'Copied!';
+                        btn.classList.add('copied');
+                        setTimeout(() => {
+                            btn.textContent = 'Copy';
+                            btn.classList.remove('copied');
+                        }, 2000);
+                    } catch (err) {
+                        btn.textContent = 'Failed';
+                        setTimeout(() => btn.textContent = 'Copy', 2000);
+                    }
+                }
+            });
+            pre.appendChild(btn);
+        });
+    </script>
+</body>
+</html>
