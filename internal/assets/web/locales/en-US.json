@@ -268,7 +268,20 @@
   "media": {
     "confirm_delete": "Delete \"{{name}}\"?",
     "upload_failed": "Failed to upload file",
-    "no_valid_files": "No valid files found. Supported: {{formats}}"
+    "no_valid_files": "No valid files found. Supported: {{formats}}",
+    "csv_loading": "Loading data...",
+    "csv_empty": "This file has no data rows.",
+    "csv_load_failed": "Could not load the CSV/TSV file.",
+    "csv_too_large": "File too large to preview. Download it to open it.",
+    "csv_edit_hint": "Click a cell to edit",
+    "csv_saving": "Saving...",
+    "csv_save_failed": "Failed to save changes",
+    "db_loading": "Loading database...",
+    "db_load_failed": "Could not open the SQLite file.",
+    "db_no_tables": "No tables or views found in this database.",
+    "db_empty_table": "Empty table",
+    "db_table": "Table",
+    "db_readonly": "Read-only"
   },
   "move": {
     "failed_note": "Failed to move note.",

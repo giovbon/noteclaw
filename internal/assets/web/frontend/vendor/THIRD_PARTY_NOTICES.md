@@ -13,7 +13,9 @@ licensed; these notices cover the vendored files only.
 | marked | 12.0.2 | MIT | `marked/LICENSE` |
 | mathjax | 3.2.2 | Apache-2.0 | `mathjax/LICENSE` |
 | mermaid | 11.12.2 | MIT | `mermaid/LICENSE` |
+| papaparse | 5.5.3 | MIT | `papaparse/LICENSE` |
 | qrcode-generator | 1.4.4 | MIT | `qrcode-generator/LICENSE` |
+| tabulator | 6.3.1 | MIT | `tabulator/LICENSE` |
 | tailwindcss | 3.4.17 | MIT | `tailwindcss/LICENSE` |
 | vis-network | 9.1.9 | Apache-2.0 | `vis-network/LICENSE` |
 

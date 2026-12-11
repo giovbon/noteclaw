@@ -68,6 +68,10 @@ kill_port_process() {
         log_warning "Port $port is in use by process(es): $pids"
         for pid in $pids; do
             log_info "Killing process $pid..."
+            # A process suspended with Ctrl+Z sits in state T and will not act on
+            # SIGTERM until it is continued. Wake it first, otherwise the port
+            # stays held and the forced kill below is the only way out.
+            kill -CONT "$pid" 2>/dev/null || true
             kill -TERM "$pid" 2>/dev/null || true
         done
         

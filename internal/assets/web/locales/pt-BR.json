@@ -268,7 +268,20 @@
   "media": {
     "confirm_delete": "Excluir \"{{name}}\"?",
     "upload_failed": "Falha ao fazer upload do arquivo",
-    "no_valid_files": "Nenhum arquivo válido encontrado. Suportados: {{formats}}"
+    "no_valid_files": "Nenhum arquivo válido encontrado. Suportados: {{formats}}",
+    "csv_loading": "Carregando dados...",
+    "csv_empty": "O arquivo não contém linhas de dados.",
+    "csv_load_failed": "Não foi possível carregar o arquivo CSV/TSV.",
+    "csv_too_large": "Arquivo grande demais para pré-visualizar. Baixe o arquivo para abri-lo.",
+    "csv_edit_hint": "Clique em uma célula para editar",
+    "csv_saving": "Salvando...",
+    "csv_save_failed": "Falha ao salvar as alterações",
+    "db_loading": "Carregando banco de dados...",
+    "db_load_failed": "Não foi possível abrir o arquivo SQLite.",
+    "db_no_tables": "Nenhuma tabela ou view encontrada neste banco.",
+    "db_empty_table": "Tabela vazia",
+    "db_table": "Tabela",
+    "db_readonly": "Somente leitura"
   },
   "move": {
     "failed_note": "Falha ao mover nota.",

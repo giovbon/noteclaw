@@ -163,6 +163,10 @@ func mimeFor(name string) string {
 		return "video/x-msvideo"
 	case ".pdf":
 		return "application/pdf"
+	case ".csv":
+		return "text/csv"
+	case ".tsv":
+		return "text/tab-separated-values"
 	}
 	if t := mime.TypeByExtension(ext); t != "" {
 		return t
@@ -197,6 +201,10 @@ func isMediaType(name string) string {
 		return "video"
 	case ".pdf":
 		return "document"
+	case ".csv", ".tsv":
+		return "data"
+	case ".db", ".sqlite", ".sqlite3":
+		return "database"
 	}
 	return ""
 }
@@ -265,8 +273,8 @@ func (e *exporter) findMedia(mediaName string) string {
 
 func placeholder(mediaType, altText string) string {
 	safe := strings.NewReplacer(`"`, "&quot;", "<", "&lt;", ">", "&gt;").Replace(altText)
-	icons := map[string]string{"audio": "🎵", "video": "🎬", "document": "📄"}
-	labels := map[string]string{"audio": "Audio file", "video": "Video file", "document": "PDF document"}
+	icons := map[string]string{"audio": "🎵", "video": "🎬", "document": "📄", "data": "📊", "database": "🗄️"}
+	labels := map[string]string{"audio": "Audio file", "video": "Video file", "document": "PDF document", "data": "Data file (CSV/TSV)", "database": "SQLite database"}
 	icon, ok := icons[mediaType]
 	if !ok {
 		icon = "📎"
@@ -306,7 +314,7 @@ func (e *exporter) ProcessMedia(markdown string) string {
 		}
 
 		mediaType := isMediaType(mediaName)
-		if mediaType == "audio" || mediaType == "video" || mediaType == "document" {
+		if mediaType == "audio" || mediaType == "video" || mediaType == "document" || mediaType == "data" || mediaType == "database" {
 			return placeholder(mediaType, altText)
 		}
 
@@ -370,7 +378,7 @@ func (e *exporter) ProcessMedia(markdown string) string {
 			displayAlt = strings.TrimSuffix(base, path.Ext(base))
 		}
 		mediaType := isMediaType(mediaPath)
-		if mediaType == "audio" || mediaType == "video" || mediaType == "document" {
+		if mediaType == "audio" || mediaType == "video" || mediaType == "document" || mediaType == "database" {
 			return placeholder(mediaType, displayAlt)
 		}
 

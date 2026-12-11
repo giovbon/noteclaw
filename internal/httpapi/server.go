@@ -46,6 +46,11 @@ func New(cfg *config.Config, v *vault.Vault, sh *share.Store, a *assets.Store) *
 	mime.AddExtensionType(".css", "text/css")
 	mime.AddExtensionType(".woff", "font/woff")
 	mime.AddExtensionType(".woff2", "font/woff2")
+	mime.AddExtensionType(".csv", "text/csv; charset=utf-8")
+	mime.AddExtensionType(".tsv", "text/tab-separated-values; charset=utf-8")
+	mime.AddExtensionType(".db", "application/vnd.sqlite3")
+	mime.AddExtensionType(".sqlite", "application/vnd.sqlite3")
+	mime.AddExtensionType(".sqlite3", "application/vnd.sqlite3")
 
 	s := &Server{cfg: cfg, vault: v, shares: sh, assets: a, started: time.Now()}
 	s.handler = s.routes()
@@ -116,6 +121,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /api/media/{media_path...}", s.handlePutMedia)
 	mux.HandleFunc("POST /api/upload-media", s.handleUploadMedia)
 	mux.HandleFunc("POST /api/media/move", s.handleMoveMedia)
+	// Read-only SQLite preview: schema listing + one page of rows per request.
+	mux.HandleFunc("GET /api/sqlite", s.handleSQLiteTables)
+	mux.HandleFunc("GET /api/sqlite/rows", s.handleSQLiteRows)
 
 	// Tags.
 	mux.HandleFunc("GET /api/tags", s.handleTags)

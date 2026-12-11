@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"path"
@@ -25,6 +26,11 @@ func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePutMedia(w http.ResponseWriter, r *http.Request) {
 	mediaPath := r.PathValue("media_path")
+	// CSV/TSV are editable in the viewer; drawings are the other in-place type.
+	if vault.MediaType(mediaPath) == "data" {
+		s.handlePutDataFile(w, r, mediaPath)
+		return
+	}
 	nameLower := strings.ToLower(path.Base(mediaPath))
 	if !strings.HasPrefix(nameLower, "drawing-") || !strings.HasSuffix(nameLower, ".png") {
 		writeError(w, http.StatusBadRequest, "Only drawing PNG files (drawing-*.png) can be updated in place")
@@ -64,6 +70,40 @@ func (s *Server) handlePutMedia(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "path": mediaPath})
 }
 
+// handlePutDataFile overwrites a CSV/TSV with the text sent by the viewer.
+// Only existing data files are writable; the extension gate lives in MediaFile.
+func (s *Server) handlePutDataFile(w http.ResponseWriter, r *http.Request, mediaPath string) {
+	abs, ok := s.vault.MediaFile(mediaPath)
+	if !ok {
+		writeError(w, http.StatusNotFound, "File not found")
+		return
+	}
+
+	maxBytes := int64(s.cfg.UploadMaxPDFMB) * 1024 * 1024
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+1)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Failed to read request body")
+		return
+	}
+	if int64(len(body)) > maxBytes {
+		writeError(w, http.StatusBadRequest,
+			"File too large. Maximum size: "+itoa(s.cfg.UploadMaxPDFMB)+"MB")
+		return
+	}
+	// A NUL byte means this is not text; refuse rather than corrupt the file.
+	if bytes.IndexByte(body, 0) >= 0 {
+		writeError(w, http.StatusBadRequest, "Body must be UTF-8 text")
+		return
+	}
+	if err := writeFile(abs, body); err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to save file")
+		return
+	}
+	s.vault.Invalidate()
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "path": mediaPath})
+}
+
 func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 	maxMB := s.cfg.UploadMaxVideoMB
 	for _, n := range []int{s.cfg.UploadMaxAudioMB, s.cfg.UploadMaxPDFMB, s.cfg.UploadMaxImageMB} {
@@ -93,10 +133,16 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 		"audio/ogg": true, "audio/m4a": true, "audio/x-m4a": true,
 		"video/mp4": true, "video/webm": true, "video/quicktime": true,
 		"video/x-msvideo": true, "application/pdf": true,
+		// CSV/TSV: browsers disagree on the MIME (text/csv, application/csv,
+		// and the legacy application/vnd.ms-excel), so the extension is the real gate.
+		"text/csv": true, "application/csv": true,
+		"text/tab-separated-values": true, "application/vnd.ms-excel": true,
+		// SQLite databases; the extension remains the real gate.
+		"application/vnd.sqlite3": true, "application/x-sqlite3": true,
 	}
 	if !allowedMIME[contentType] && !vault.IsMediaExt(ext) {
 		writeError(w, http.StatusBadRequest,
-			"Invalid file type. Allowed: images, audio (mp3), video (mp4), PDF. Got: "+contentType)
+			"Invalid file type. Allowed: images, audio, video, PDF, CSV, TSV, SQLite. Got: "+contentType)
 		return
 	}
 
@@ -113,13 +159,19 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 		limitMB = s.cfg.UploadMaxAudioMB
 	case "video":
 		limitMB = s.cfg.UploadMaxVideoMB
-	case "document":
+	case "document", "data", "database":
 		limitMB = s.cfg.UploadMaxPDFMB
 	}
 	if int64(len(data)) > int64(limitMB)*1024*1024 {
 		label := mediaType
 		if label == "" {
 			label = "this type"
+		}
+		if label == "data" {
+			label = "CSV/TSV"
+		}
+		if label == "database" {
+			label = "SQLite"
 		}
 		writeError(w, http.StatusBadRequest,
 			"File too large. Maximum size for "+label+": "+itoa(limitMB)+"MB")

@@ -202,7 +202,11 @@ const FilenameValidator = {
 /** Max leading spaces Shift+Tab removes per line when matching one “tab indent” vs \t inserts. */
 const EDITOR_TAB_OUTDENT_MAX_SPACES = 4;
 
-const MEDIA_FORMATS_DISPLAY = 'JPG, PNG, GIF, WebP, MP3, MP4, PDF, MD';
+const MEDIA_FORMATS_DISPLAY = 'JPG, PNG, GIF, WebP, MP3, MP4, PDF, CSV, TSV, SQLite, MD';
+
+// Browser-side CSV preview guard. Above this the parse would block the main
+// thread for seconds; the file can still be downloaded normally.
+const CSV_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
 
 /** GFM task item as (everything up to `[`)(state). Literal spaces around the
  *  brackets, not \s, because that is what marked requires; the leading chain covers
@@ -731,7 +735,25 @@ function noteApp() {
         
         // Media viewer state
         currentMedia: '',  // Path to current media file (kept as 'currentMedia' for compatibility)
-        currentMediaType: 'image',  // 'image', 'audio', 'video', 'document', 'drawing'
+        currentMediaType: 'image',  // 'image', 'audio', 'video', 'document', 'data', 'drawing'
+
+        // CSV/TSV viewer (Tabulator instance + load state). The grid is destroyed
+        // whenever another file or note is opened so it never leaks DOM/observers.
+        csvTable: null,
+        csvLoading: false,
+        csvError: '',
+        csvDelimiter: ',',
+        csvDirty: false,
+        csvSaving: false,
+        csvSaveError: '',
+        csvSaveTimer: null,
+        _csvResizeObserver: null,
+        dbTable: null,
+        dbLoading: false,
+        dbError: '',
+        dbTables: [],
+        dbActiveTable: '',
+        _dbResizeObserver: null,
         
         // Drawing canvas (drawing-*.png only) — ops are session-only until Save flattens to PNG.
         // Coordinates in drawingOps[] are stored in DOCUMENT space (drawingDocW × drawingDocH),
@@ -2723,6 +2745,8 @@ function noteApp() {
             if (['mp3', 'wav', 'ogg', 'm4a', 'flac'].includes(ext)) return 'audio';
             if (['mp4', 'webm', 'mov', 'avi'].includes(ext)) return 'video';
             if (ext === 'pdf') return 'document';
+            if (['csv', 'tsv'].includes(ext)) return 'data';
+            if (['db', 'sqlite', 'sqlite3'].includes(ext)) return 'database';
             return 'note';
         },
         
@@ -3300,9 +3324,18 @@ function noteApp() {
                 // Video
                 'video/mp4', 'video/webm', 'video/quicktime',
                 // Documents
-                'application/pdf'
+                'application/pdf',
+                // Data files (CSV/TSV) — MIME varies by browser
+                'text/csv', 'application/csv', 'text/tab-separated-values', 'application/vnd.ms-excel',
+                // SQLite databases
+                'application/vnd.sqlite3', 'application/x-sqlite3'
             ];
-            const mediaFiles = files.filter(file => allowedTypes.includes(file.type.toLowerCase()));
+            const mediaFiles = files.filter(file =>
+                allowedTypes.includes(file.type.toLowerCase()) ||
+                // Some browsers (notably Linux) report an empty MIME for
+                // .csv/.tsv/.db, so the extension is the fallback.
+                /\.(csv|tsv|db|sqlite|sqlite3)$/i.test(file.name || '')
+            );
             // By extension: MIME for .md varies across browsers (text/markdown,
             // text/plain, or empty), so the name is the only reliable signal.
             const markdownFiles = files.filter(file => /\.md$/i.test(file.name || ''));
@@ -3508,6 +3541,8 @@ function noteApp() {
                 audio: ['mp3', 'wav', 'ogg', 'm4a'],
                 video: ['mp4', 'webm', 'mov', 'avi'],
                 document: ['pdf'],
+                data: ['csv', 'tsv'],
+                database: ['db', 'sqlite', 'sqlite3'],
             };
             for (const [type, extensions] of Object.entries(mediaTypes)) {
                 if (extensions.includes(ext)) return type;
@@ -3523,6 +3558,8 @@ function noteApp() {
                 audio: '🎵',
                 video: '🎬',
                 document: '📄',
+                data: '📊',
+                database: '🗄️',
             };
             return icons[type] || '';
         },
@@ -3546,6 +3583,8 @@ function noteApp() {
             if (this.currentMediaType === 'drawing') {
                 this._drawingDisconnectResizeObserver();
             }
+            this._destroyCsvTable();
+            this._destroyDbTable();
             this.currentMedia = '';
             this.currentMediaType = 'image';
         },
@@ -3556,6 +3595,8 @@ function noteApp() {
                 this._drawingDisconnectResizeObserver();
                 this._drawingCancelAutosave();
             }
+            this._destroyCsvTable();
+            this._destroyDbTable();
             // Close mobile sidebar when a media file is selected, same as loadNote
             this.mobileSidebarOpen = false;
             this.showGraph = false; // Ensure graph is closed
@@ -3592,13 +3633,418 @@ function noteApp() {
                     this.initDrawingViewer();
                 });
             }
+
+            // CSV/TSV: same reuse problem — csv→csv keeps the viewer mounted, so
+            // rebuild the Tabulator instance whenever a data file is opened.
+            if (this.currentMediaType === 'data') {
+                this.$nextTick(() => {
+                    this.loadCsvViewer();
+                });
+            }
+
+            // SQLite: the grid is mounted per table, so rebuild it whenever a
+            // different database is opened.
+            if (this.currentMediaType === 'database') {
+                this.$nextTick(() => {
+                    this.loadDbViewer();
+                });
+            }
         },
         
         // Backward compatibility alias
         viewImage(mediaPath, updateHistory = true) {
             this.viewMedia(mediaPath, 'image', updateHistory);
         },
+
+        // Tear down the Tabulator instance. Safe to call when nothing is mounted.
+        _destroyCsvTable() {
+            if (this.csvSaveTimer) {
+                clearTimeout(this.csvSaveTimer);
+                this.csvSaveTimer = null;
+            }
+            // Flush a pending edit before the DOM goes away. saveCsv() snapshots
+            // the data synchronously, so starting it here is safe.
+            if (this.csvDirty && this.csvTable) {
+                this.saveCsv();
+            }
+            if (this.csvTable) {
+                try {
+                    this.csvTable.destroy();
+                } catch (_) {
+                    // The element may already be gone (e.g. Alpine swapped the viewer).
+                }
+                this.csvTable = null;
+            }
+            if (this._csvResizeObserver) {
+                this._csvResizeObserver.disconnect();
+                this._csvResizeObserver = null;
+            }
+        },
+
+        // Debounce writes so typing through several cells still produces one PUT.
+        scheduleCsvSave() {
+            if (!this.csvTable) return;
+            this.csvDirty = true;
+            this.csvSaveError = '';
+            if (this.csvSaveTimer) clearTimeout(this.csvSaveTimer);
+            this.csvSaveTimer = setTimeout(() => {
+                this.csvSaveTimer = null;
+                this.saveCsv();
+            }, 600);
+        },
+
+        // Rebuild the file from the table in its current column order. PapaParse
+        // re-adds quoting for values containing the delimiter, quotes or newlines.
+        _serializeCsv() {
+            if (!this.csvTable) return '';
+            const columns = this.csvTable.getColumns();
+            const headers = columns.map(col => col.getDefinition().title || '');
+            const fields = columns.map(col => col.getField());
+            const rows = this.csvTable.getData().map(row =>
+                fields.map(field => row[field] == null ? '' : String(row[field]))
+            );
+            return Papa.unparse([headers, ...rows], {
+                delimiter: this.csvDelimiter || ',',
+                newline: '\n',
+            });
+        },
+
+        async saveCsv() {
+            if (!this.csvDirty || this.csvSaving || !this.csvTable) return;
+            const mediaPath = this.currentMedia;
+            if (!mediaPath) return;
+
+            const body = this._serializeCsv();
+            this.csvDirty = false;
+            this.csvSaving = true;
+            this.csvSaveError = '';
+            try {
+                const encodedPath = mediaPath.split('/').map(segment => encodeURIComponent(segment)).join('/');
+                const response = await fetch(`/api/media/${encodedPath}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+                    body,
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                if (this.currentMedia !== mediaPath) return; // viewer moved on
+                this.csvSaving = false;
+                // More edits may have landed while the request was in flight.
+                if (this.csvDirty && this.csvTable) this.scheduleCsvSave();
+            } catch (error) {
+                if (this.currentMedia !== mediaPath) return;
+                this.csvSaving = false;
+                this.csvDirty = true;
+                this.csvSaveError = this.t('media.csv_save_failed');
+                ErrorHandler.handle(`save CSV ${mediaPath}`, error);
+            }
+        },
+
+        // Parse a delimited file into Tabulator columns + rows. PapaParse handles
+        // quoting, embedded newlines and delimiter auto-detection; we keep every
+        // cell as a string so leading zeros and IDs are not mangled by typing.
+        _parseDelimited(text, ext) {
+            const result = Papa.parse(text.replace(/^\uFEFF/, ''), {
+                delimiter: ext === 'tsv' ? '\t' : '',
+                header: false,
+                skipEmptyLines: 'greedy',
+                dynamicTyping: false,
+            });
+            const raw = result.data || [];
+            if (!raw.length) return { columns: [], rows: [], delimiter: ext === 'tsv' ? '\t' : ',' };
+
+            const header = raw[0].map((cell, i) => {
+                const title = String(cell == null ? '' : cell).trim();
+                return title || `Column ${i + 1}`;
+            });
+            let width = header.length;
+            for (const cells of raw) {
+                if (cells.length > width) width = cells.length;
+            }
+            while (header.length < width) header.push(`Column ${header.length + 1}`);
+
+            const columns = header.map((title, i) => ({
+                title,
+                field: `c${i}`,
+                sorter: 'string',
+                headerSort: true,
+                resizable: true,
+                minWidth: 80,
+            }));
+            const rows = raw.slice(1).map(cells => {
+                const row = {};
+                for (let i = 0; i < width; i++) {
+                    row[`c${i}`] = cells[i] == null ? '' : cells[i];
+                }
+                return row;
+            });
+            return { columns, rows, delimiter: result.meta.delimiter || (ext === 'tsv' ? '\t' : ',') };
+        },
+
+        // Fetch the current CSV/TSV file and render it in Tabulator. Cells are
+        // editable and auto-saved back to the file; pagination keeps the DOM small.
+        async loadCsvViewer() {
+            const mediaPath = this.currentMedia;
+            this._destroyCsvTable();
+            this.csvError = '';
+            this.csvDirty = false;
+            this.csvSaving = false;
+            this.csvSaveError = '';
+            this.csvLoading = true;
+            try {
+                const encodedPath = mediaPath.split('/').map(segment => encodeURIComponent(segment)).join('/');
+                const response = await fetch(`/api/media/${encodedPath}`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const text = await response.text();
+                if (this.currentMedia !== mediaPath) return;
+
+                if (text.length > CSV_PREVIEW_MAX_BYTES) {
+                    this.csvLoading = false;
+                    this.csvError = this.t('media.csv_too_large');
+                    return;
+                }
+
+                const ext = (mediaPath.split('.').pop() || '').toLowerCase();
+                const parsed = this._parseDelimited(text, ext);
+                this.csvDelimiter = parsed.delimiter || (ext === 'tsv' ? '\t' : ',');
+                this.csvLoading = false;
+                if (!parsed.rows.length) {
+                    this.csvError = this.t('media.csv_empty');
+                    return;
+                }
+
+                // Wait for x-show to reveal the container, otherwise Tabulator
+                // measures a display:none element and renders at zero height.
+                await this.$nextTick();
+                if (this.currentMedia !== mediaPath) return;
+                const el = this.$refs.csvGrid;
+                if (!el) return;
+                const wrap = el.parentElement;
+
+                // The template was just inserted; give the browser a few frames
+                // to resolve the flex height. Creating Tabulator while the pane
+                // is still 0px high leaves its virtual DOM with no rows.
+                for (let i = 0; i < 20; i++) {
+                    if (wrap && wrap.clientHeight > 0) break;
+                    await new Promise(resolve => requestAnimationFrame(resolve));
+                    if (this.currentMedia !== mediaPath) return;
+                }
+                const paneHeight = Math.max(120, (wrap && wrap.clientHeight) || 0);
+
+                // Tabulator ships English-only UI; mirror the app's language for
+                // the pagination controls when the user is in Portuguese.
+                const csvLang = this._tabulatorLocale();
+
+                this.csvTable = new Tabulator(el, {
+                    data: parsed.rows,
+                    columns: parsed.columns,
+                    // All cells start editable; commits happen on blur/Enter.
+                    columnDefaults: {
+                        editable: true,
+                        editor: 'input',
+                    },
+                    locale: csvLang.locale,
+                    langs: csvLang.langs,
+                    layout: 'fitColumns',
+                    // Use the whole pane so the table is not boxed into a tiny
+                    // area. Small files get empty space below the rows instead
+                    // of a cramped grid.
+                    height: paneHeight,
+                    pagination: true,
+                    paginationSize: 50,
+                    paginationSizeSelector: [25, 50, 100, 250],
+                    movableColumns: true,
+                    tooltips: true,
+                    placeholder: this.t('media.csv_empty'),
+                });
+                // Tabulator 6 delivers callbacks through the event bus; the
+                // constructor-option form no longer fires for cellEdited.
+                this.csvTable.on('cellEdited', () => this.scheduleCsvSave());
+
+                // Keep the grid matched to the pane when the window, sidebar or
+                // viewer chrome resizes.
+                if (wrap && typeof ResizeObserver === 'function') {
+                    this._csvResizeObserver = new ResizeObserver(() => {
+                        if (!this.csvTable || !wrap.clientHeight) return;
+                        this.csvTable.setHeight(wrap.clientHeight);
+                    });
+                    this._csvResizeObserver.observe(wrap);
+                }
+            } catch (error) {
+                if (this.currentMedia !== mediaPath) return;
+                this.csvTable = null;
+                this.csvLoading = false;
+                this.csvError = this.t('media.csv_load_failed');
+                ErrorHandler.handle(`preview CSV ${mediaPath}`, error);
+            }
+        },
         
+        // Tabulator's built-in UI is English-only; these options mirror the app
+        // language for pagination controls when the user is in Portuguese.
+        _tabulatorLocale() {
+            const usePt = (this.currentLocale || '').toLowerCase().startsWith('pt');
+            return {
+                locale: usePt ? 'pt-br' : 'default',
+                langs: usePt ? {
+                    'pt-br': {
+                        groups: { item: 'item', items: 'itens' },
+                        columns: {},
+                        data: { loading: 'Carregando', error: 'Erro' },
+                        pagination: {
+                            page_size: 'Tamanho',
+                            page_title: 'Mostrar página',
+                            first: 'Primeira',
+                            first_title: 'Primeira página',
+                            last: 'Última',
+                            last_title: 'Última página',
+                            prev: 'Anterior',
+                            prev_title: 'Página anterior',
+                            next: 'Próxima',
+                            next_title: 'Próxima página',
+                            all: 'Todas',
+                            counter: { showing: 'Mostrando', of: 'de', rows: 'linhas', pages: 'páginas' },
+                        },
+                    },
+                } : {},
+            };
+        },
+
+        // Tabulator reads the element height when it is created, so wait for the
+        // freshly revealed flex pane to be laid out before measuring it.
+        async _awaitPaneHeight(el) {
+            const wrap = el && el.parentElement;
+            for (let i = 0; i < 20; i++) {
+                if (wrap && wrap.clientHeight > 0) break;
+                await new Promise(resolve => requestAnimationFrame(resolve));
+            }
+            return { wrap, height: Math.max(120, (wrap && wrap.clientHeight) || 0) };
+        },
+
+        _destroyDbTable() {
+            if (this._dbResizeObserver) {
+                this._dbResizeObserver.disconnect();
+                this._dbResizeObserver = null;
+            }
+            if (this.dbTable) {
+                try {
+                    this.dbTable.destroy();
+                } catch (_) {
+                    // The element may already be gone.
+                }
+                this.dbTable = null;
+            }
+        },
+
+        // Read-only SQLite preview: list tables/views, then page through one at
+        // a time. The browser never sees the whole database.
+        async loadDbViewer() {
+            const mediaPath = this.currentMedia;
+            this._destroyDbTable();
+            this.dbError = '';
+            this.dbLoading = true;
+            this.dbTables = [];
+            this.dbActiveTable = '';
+            try {
+                const query = new URLSearchParams({ path: mediaPath });
+                const response = await fetch(`/api/sqlite?${query.toString()}`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const payload = await response.json();
+                if (this.currentMedia !== mediaPath) return;
+
+                const tables = Array.isArray(payload.tables) ? payload.tables : [];
+                this.dbTables = tables;
+                this.dbLoading = false;
+                if (!tables.length) {
+                    this.dbError = this.t('media.db_no_tables');
+                    return;
+                }
+                const first = tables.find(t => t.type === 'table') || tables[0];
+                await this.selectDbTable(first.name);
+            } catch (error) {
+                if (this.currentMedia !== mediaPath) return;
+                this.dbLoading = false;
+                this.dbError = this.t('media.db_load_failed');
+                ErrorHandler.handle(`preview SQLite ${mediaPath}`, error);
+            }
+        },
+
+        async selectDbTable(name) {
+            const mediaPath = this.currentMedia;
+            const table = this.dbTables.find(t => t.name === name);
+            if (!table) return;
+
+            this.dbActiveTable = name;
+            this.dbError = '';
+            this._destroyDbTable();
+
+            await this.$nextTick();
+            const el = this.$refs.dbGrid;
+            if (!el) return;
+            const { wrap, height } = await this._awaitPaneHeight(el);
+
+            const lang = this._tabulatorLocale();
+            const fields = table.columns.map((_, index) => `c${index}`);
+            const columns = table.columns.map((col, index) => ({
+                title: col.name || `Column ${index + 1}`,
+                field: fields[index],
+                sorter: 'string',
+                headerSort: true,
+                resizable: true,
+                minWidth: 90,
+            }));
+
+            this.dbTable = new Tabulator(el, {
+                columns,
+                ajaxURL: '/api/sqlite/rows',
+                // Tabulator passes {page,size,sorters} for remote pagination.
+                // Grid fields are cN, so translate the sort back to the real
+                // column name before sending it.
+                ajaxRequestFunc: (url, config, params) => {
+                    const query = new URLSearchParams({
+                        path: mediaPath,
+                        table: name,
+                        page: String(params.page || 1),
+                        size: String(params.size || 50),
+                    });
+                    const sorters = params.sorters || params.sort || [];
+                    if (sorters.length) {
+                        const index = fields.indexOf(sorters[0].field);
+                        if (index >= 0) {
+                            query.set('sort', table.columns[index].name);
+                            query.set('dir', sorters[0].dir || 'asc');
+                        }
+                    }
+                    return fetch(`${url}?${query.toString()}`).then(response => {
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        return response.json();
+                    });
+                },
+                locale: lang.locale,
+                langs: lang.langs,
+                layout: 'fitColumns',
+                height,
+                pagination: true,
+                paginationMode: 'remote',
+                paginationSize: 50,
+                paginationSizeSelector: [25, 50, 100, 250],
+                sortMode: 'remote',
+                movableColumns: true,
+                tooltips: true,
+                placeholder: this.t('media.db_empty_table'),
+            });
+            this.dbTable.on('dataLoadError', error => {
+                this.dbError = this.t('media.db_load_failed');
+                ErrorHandler.handle(`load SQLite table ${name}`, error);
+            });
+
+            if (wrap && typeof ResizeObserver === 'function') {
+                this._dbResizeObserver = new ResizeObserver(() => {
+                    if (!this.dbTable || !wrap.clientHeight) return;
+                    this.dbTable.setHeight(wrap.clientHeight);
+                });
+                this._dbResizeObserver.observe(wrap);
+            }
+        },
+
         // Delete a media file (image, audio, video, PDF)
         async deleteMedia(mediaPath) {
             const filename = mediaPath.split('/').pop();
@@ -6819,6 +7265,12 @@ function noteApp() {
                                 // that survives sanitization; the DOM walker below
                                 // upgrades it to a media-pdf wrapper + iframe. Issue #239.
                                 return `<span class="md-pdf-embed" data-src="${mediaSrc}" data-alt="${safeAlt}"></span>`;
+                            case 'data': {
+                                // CSV/TSV: a plain link is enough inline; clicking it
+                                // opens the file in the viewer via /api/ passthrough.
+                                const label = String(alt).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                                return `<a class="media-embed media-data" href="${mediaSrc}" target="_blank" rel="noopener">📊 ${label}</a>`;
+                            }
                             default: // image
                                 return `<img src="${mediaSrc}" alt="${safeAlt}" title="${safeAlt}"${sizeAttrs}>`;
                         }
@@ -6827,7 +7279,7 @@ function noteApp() {
                     // Media not found - return broken indicator
                     const safeFilename = filename.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
                     const mediaType = self.getMediaType(filename);
-                    const icon = mediaType === 'audio' ? '🎵' : mediaType === 'video' ? '🎬' : mediaType === 'document' ? '📄' : '🖼️';
+                    const icon = self.getMediaIcon(mediaType) || '🖼️';
                     return `<span class="wikilink-broken" title="Media not found">${icon} ${safeFilename}</span>`;
                 }
             );

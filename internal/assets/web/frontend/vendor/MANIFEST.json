@@ -77,6 +77,23 @@
       "hashes": {
         "tarball": "c4ab1840638b1735135090c667382e89cc353b46b56761514a3d0a8a80963832"
       }
+    },
+    "tabulator": {
+      "version": "6.3.1",
+      "license": "MIT",
+      "hashes": {
+        "tabulator.min.js": "e952272c3b2afa4ebb60cef5db8cbe9cbaabaa52b50c3cd3d22993ca5215a6ff",
+        "tabulator.min.css": "a46d8051944c745cae8a7976b4fb9d93d894d20876a4521cc4f6f035cfef52ea",
+        "LICENSE": "6031e51b8450fa6047887f018951c8cf1456d98a5a08291774410c13696de18e"
+      }
+    },
+    "papaparse": {
+      "version": "5.5.3",
+      "license": "MIT",
+      "hashes": {
+        "papaparse.min.js": "3553fb8bdf5b8004ce5531e6827e81c8b34e7b3992677967754544064e97b016",
+        "LICENSE": "99aa68e4b42758b09828a46515f70369e5463458ab7a990189f641af2b8d9b4e"
+      }
     }
   }
 }

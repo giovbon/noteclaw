@@ -17,9 +17,11 @@ var mediaExtensions = map[string][]string{
 	"audio":    {".mp3", ".wav", ".ogg", ".m4a"},
 	"video":    {".mp4", ".webm", ".mov", ".avi"},
 	"document": {".pdf"},
+	"data":     {".csv", ".tsv"},
+	"database": {".db", ".sqlite", ".sqlite3"},
 }
 
-// MediaType returns "image", "audio", "video", "document", "drawing" or "".
+// MediaType returns "image", "audio", "video", "document", "data", "drawing" or "".
 func MediaType(filename string) string {
 	name := strings.ToLower(path.Base(filename))
 	if strings.HasPrefix(name, "drawing-") && strings.HasSuffix(name, ".png") {

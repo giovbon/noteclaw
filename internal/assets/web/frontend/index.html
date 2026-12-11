@@ -130,6 +130,9 @@
     <!-- Mermaid is not loaded here: renderMermaid() imports it on first diagram -->
     <script src="/static/vendor/vis-network/vis-network.min.js"></script>
     <script src="/static/vendor/qrcode-generator/qrcode.min.js"></script>
+    <script src="/static/vendor/papaparse/papaparse.min.js"></script>
+    <script src="/static/vendor/tabulator/tabulator.min.js"></script>
+    <link rel="stylesheet" href="/static/vendor/tabulator/tabulator.min.css">
     
     <!-- Theme styles will be loaded dynamically -->
     <link rel="stylesheet" id="theme-stylesheet" href="">
@@ -140,6 +143,84 @@
     <!-- Custom styles -->
     <style>
         [x-cloak] { display: none !important; }
+        
+        /* CSV/TSV viewer: Tabulator is the same element as .csv-viewer, so the
+           selectors must be compound (.csv-viewer.tabulator), not descendant. */
+        .csv-viewer.tabulator {
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-primary);
+            border-radius: 0.25rem;
+            font-size: 13px;
+        }
+        .csv-viewer.tabulator .tabulator-header {
+            background-color: var(--bg-secondary);
+            color: var(--text-primary);
+            border-bottom: 1px solid var(--border-primary);
+        }
+        .csv-viewer.tabulator .tabulator-header .tabulator-col {
+            background-color: var(--bg-secondary);
+            border-right: 1px solid var(--border-primary);
+        }
+        .csv-viewer.tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover {
+            background-color: var(--bg-hover);
+        }
+        .csv-viewer.tabulator .tabulator-header .tabulator-col .tabulator-col-content {
+            color: var(--text-primary);
+        }
+        .csv-viewer.tabulator .tabulator-tableholder {
+            background-color: var(--bg-primary);
+        }
+        .csv-viewer.tabulator .tabulator-row {
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            border-bottom: 1px solid var(--border-primary);
+        }
+        .csv-viewer.tabulator .tabulator-row.tabulator-row-even {
+            background-color: var(--bg-secondary);
+        }
+        .csv-viewer.tabulator .tabulator-row:hover {
+            background-color: var(--bg-hover);
+        }
+        .csv-viewer.tabulator .tabulator-cell {
+            border-right: 1px solid var(--border-primary);
+        }
+        .csv-viewer.tabulator .tabulator-cell.tabulator-editing {
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            border: 2px solid var(--accent-primary);
+            padding: 0 3px;
+        }
+        .csv-viewer.tabulator .tabulator-cell.tabulator-editing input {
+            background-color: transparent;
+            color: var(--text-primary);
+            border: none;
+            outline: none;
+            font: inherit;
+        }
+        .csv-viewer.tabulator .tabulator-footer {
+            background-color: var(--bg-secondary);
+            color: var(--text-secondary);
+            border-top: 1px solid var(--border-primary);
+        }
+        .csv-viewer.tabulator .tabulator-footer .tabulator-paginator {
+            color: var(--text-secondary);
+        }
+        .csv-viewer.tabulator .tabulator-footer .tabulator-page {
+            border-color: var(--border-primary);
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+        }
+        .csv-viewer.tabulator .tabulator-footer .tabulator-page.active {
+            background-color: var(--accent-primary);
+            border-color: var(--accent-primary);
+            color: #fff;
+        }
+        .csv-viewer.tabulator .tabulator-footer .tabulator-page-size {
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            border-color: var(--border-primary);
+        }
         
         /* Theme-aware styles using CSS variables */
         body {
@@ -2974,7 +3055,7 @@
                         <template x-if="currentMedia">
                             <div 
                                 class="flex-1 flex overflow-auto min-h-0"
-                                :class="currentMediaType === 'drawing' ? 'items-stretch justify-stretch' : 'items-center justify-center'"
+                                :class="(currentMediaType === 'drawing' || currentMediaType === 'data') ? 'items-stretch justify-stretch' : 'items-center justify-center'"
                                 style="background-color: var(--bg-primary);"
                             >
                                 <!-- Image -->
@@ -3019,6 +3100,100 @@
                                         style="width: 100%; height: 100%; border: none;"
                                         :title="currentMedia.split('/').pop()"
                                     ></iframe>
+                                </template>
+                                
+                                <!-- CSV / TSV data table (PapaParse + Tabulator) -->
+                                <template x-if="currentMediaType === 'data'">
+                                    <div 
+                                        class="flex flex-col flex-1 w-full min-w-0 min-h-0 self-stretch"
+                                        style="padding: 0.75rem 1rem;"
+                                    >
+                                        <div 
+                                            x-show="csvLoading"
+                                            class="flex-1 flex items-center justify-center"
+                                            style="color: var(--text-tertiary);"
+                                            x-text="t('media.csv_loading')"
+                                        ></div>
+                                        <div 
+                                            x-show="!csvLoading && csvError"
+                                            class="flex-1 flex items-center justify-center px-8 text-center"
+                                            style="color: var(--text-secondary);"
+                                            x-text="csvError"
+                                        ></div>
+                                        <div 
+                                            x-show="!csvLoading && !csvError"
+                                            class="flex flex-col flex-1 min-h-0"
+                                        >
+                                            <div class="flex items-center justify-between gap-4" style="padding-bottom: 0.5rem; min-height: 1.25rem;">
+                                                <span style="color: var(--text-tertiary); font-size: 12px;" x-text="t('media.csv_edit_hint')"></span>
+                                                <span 
+                                                    class="truncate"
+                                                    style="font-size: 12px;"
+                                                    :style="csvSaveError ? 'color: var(--error);' : 'color: var(--text-tertiary);'"
+                                                    x-text="csvSaving ? t('media.csv_saving') : (csvSaveError || '')"
+                                                ></span>
+                                            </div>
+                                            <div class="flex-1 min-h-0" style="position: relative;">
+                                                <div 
+                                                    x-ref="csvGrid"
+                                                    class="csv-viewer"
+                                                    style="width: 100%;"
+                                                ></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+                                
+                                <!-- SQLite database (read-only, server-paginated) -->
+                                <template x-if="currentMediaType === 'database'">
+                                    <div 
+                                        class="flex flex-col flex-1 w-full min-w-0 min-h-0 self-stretch"
+                                        style="padding: 0.75rem 1rem;"
+                                    >
+                                        <div 
+                                            x-show="dbLoading"
+                                            class="flex-1 flex items-center justify-center"
+                                            style="color: var(--text-tertiary);"
+                                            x-text="t('media.db_loading')"
+                                        ></div>
+                                        <div 
+                                            x-show="!dbLoading && dbError"
+                                            class="flex-1 flex items-center justify-center px-8 text-center"
+                                            style="color: var(--text-secondary);"
+                                            x-text="dbError"
+                                        ></div>
+                                        <div 
+                                            x-show="!dbLoading && !dbError"
+                                            class="flex flex-col flex-1 min-h-0"
+                                        >
+                                            <div class="flex items-center justify-between gap-3" style="padding-bottom: 0.5rem; min-height: 1.75rem;">
+                                                <div class="flex items-center gap-2 min-w-0">
+                                                    <span class="text-xs shrink-0" style="color: var(--text-tertiary);" x-text="t('media.db_table')"></span>
+                                                    <select 
+                                                        class="text-xs rounded px-2 py-1"
+                                                        style="max-width: 18rem; background-color: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-primary);"
+                                                        :value="dbActiveTable"
+                                                        @change="selectDbTable($event.target.value)"
+                                                    >
+                                                        <template x-for="tbl in dbTables" :key="tbl.name">
+                                                            <option 
+                                                                :value="tbl.name" 
+                                                                x-text="tbl.type === 'view' ? tbl.name + ' (view)' : tbl.name"
+                                                            ></option>
+                                                        </template>
+                                                    </select>
+                                                </div>
+                                                <span class="truncate text-xs" style="color: var(--text-tertiary);" x-text="t('media.db_readonly')"></span>
+                                            </div>
+                                            <div class="flex-1 min-h-0" style="position: relative;">
+                                                <div 
+                                                    x-ref="dbGrid"
+                                                    class="csv-viewer"
+                                                    style="width: 100%;"
+                                                ></div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </template>
                                 
                                 <!-- Drawing (PNG named drawing-*.png); tools row is in header area above -->
