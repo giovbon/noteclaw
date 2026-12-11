@@ -40,7 +40,7 @@ func MediaType(filename string) string {
 
 func mediaType(filename string) string { return MediaType(filename) }
 
-// IsMediaExt reports whether the extension is one of the video/audio/image/pdf set.
+// IsMediaExt reports whether the extension is one of the video/audio/image/pdf/data/database set.
 func IsMediaExt(ext string) bool {
 	ext = strings.ToLower(ext)
 	for _, exts := range mediaExtensions {
