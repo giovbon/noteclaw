@@ -281,7 +281,10 @@
     "db_no_tables": "Nenhuma tabela ou view encontrada neste banco.",
     "db_empty_table": "Tabela vazia",
     "db_table": "Tabela",
-    "db_readonly": "Somente leitura"
+    "db_readonly": "Somente leitura",
+    "db_edit_hint": "Clique em uma célula para editar",
+    "db_saving": "Salvando...",
+    "db_save_failed": "Falha ao salvar a alteração"
   },
   "move": {
     "failed_note": "Falha ao mover nota.",

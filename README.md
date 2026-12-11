@@ -7,7 +7,7 @@ A Go port of the [NoteDiscovery](https://github.com/gamosoft/NoteDiscovery) back
 - **Fast & Lightweight:** Rewritten in Go for lower memory usage and faster startup.
 - **Pure Markdown:** Notes are stored as plain `.md` files in a standard folder structure.
 - **Wikilinks & Backlinks:** Obsidian-style `[[link]]` support with automatic backlink discovery.
-- **Media Support:** Drag & drop images, audio, video, PDF, CSV/TSV and SQLite databases, with a built-in sortable data table viewer.
+- **Media Support:** Drag & drop images, audio, video, PDF, CSV/TSV and SQLite databases, with a built-in sortable, editable data table viewer.
 - **Search:** Full-text search with highlighting and accent-insensitive matching.
 - **Theming:** Multiple built-in themes (Light, Dark, Dracula, Nord, etc.).
 - **Standalone Export:** Export notes as single HTML files with embedded images.

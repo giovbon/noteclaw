@@ -753,6 +753,9 @@ function noteApp() {
         dbError: '',
         dbTables: [],
         dbActiveTable: '',
+        dbEditable: false,
+        dbSaving: false,
+        dbSaveError: '',
         _dbResizeObserver: null,
         
         // Drawing canvas (drawing-*.png only) — ops are session-only until Save flattens to PNG.
@@ -3934,12 +3937,16 @@ function noteApp() {
             }
         },
 
-        // Read-only SQLite preview: list tables/views, then page through one at
-        // a time. The browser never sees the whole database.
+        // SQLite preview: list tables/views, then page through one at a time.
+        // Tables with a hidden rowid are editable; views and WITHOUT ROWID
+        // tables stay read-only. The browser never sees the whole database.
         async loadDbViewer() {
             const mediaPath = this.currentMedia;
             this._destroyDbTable();
             this.dbError = '';
+            this.dbSaveError = '';
+            this.dbSaving = false;
+            this.dbEditable = false;
             this.dbLoading = true;
             this.dbTables = [];
             this.dbActiveTable = '';
@@ -3974,6 +3981,8 @@ function noteApp() {
 
             this.dbActiveTable = name;
             this.dbError = '';
+            this.dbSaveError = '';
+            this.dbEditable = table.type === 'table' && table.editable === true;
             this._destroyDbTable();
 
             await this.$nextTick();
@@ -3990,10 +3999,20 @@ function noteApp() {
                 headerSort: true,
                 resizable: true,
                 minWidth: 90,
+                // BLOBs are shown as a placeholder, not their bytes, so editing
+                // them would overwrite the real content with that text.
+                editable: this.dbEditable && col.type !== 'BLOB',
             }));
+            const columnNameByField = {};
+            table.columns.forEach((col, index) => {
+                columnNameByField[fields[index]] = col.name;
+            });
 
             this.dbTable = new Tabulator(el, {
                 columns,
+                // Editable tables commit on blur/Enter. The rowid sent with each
+                // page locates the exact row; see saveDbCell().
+                columnDefaults: this.dbEditable ? { editable: true, editor: 'input' } : {},
                 ajaxURL: '/api/sqlite/rows',
                 // Tabulator passes {page,size,sorters} for remote pagination.
                 // Grid fields are cN, so translate the sort back to the real
@@ -4035,6 +4054,13 @@ function noteApp() {
                 this.dbError = this.t('media.db_load_failed');
                 ErrorHandler.handle(`load SQLite table ${name}`, error);
             });
+            if (this.dbEditable) {
+                this.dbTable.on('cellEdited', cell => {
+                    const columnName = columnNameByField[cell.getField()];
+                    if (!columnName) return;
+                    this.saveDbCell(name, cell, columnName);
+                });
+            }
 
             if (wrap && typeof ResizeObserver === 'function') {
                 this._dbResizeObserver = new ResizeObserver(() => {
@@ -4042,6 +4068,44 @@ function noteApp() {
                     this.dbTable.setHeight(wrap.clientHeight);
                 });
                 this._dbResizeObserver.observe(wrap);
+            }
+        },
+
+        // Persist one edited cell. The hidden rowid is carried in the row data;
+        // if editing an INTEGER PRIMARY KEY changed it, the server returns the
+        // new rowid and the grid keeps pointing at the same row.
+        async saveDbCell(tableName, cell, columnName) {
+            const mediaPath = this.currentMedia;
+            const row = cell.getRow();
+            const rowID = row.getData().__rowid__;
+            if (!mediaPath || rowID == null) return;
+
+            this.dbSaveError = '';
+            this.dbSaving = true;
+            try {
+                const response = await fetch('/api/sqlite/cell', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        path: mediaPath,
+                        table: tableName,
+                        column: columnName,
+                        rowid: String(rowID),
+                        value: cell.getValue() == null ? null : String(cell.getValue()),
+                    }),
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const payload = await response.json();
+                if (this.currentMedia !== mediaPath) return;
+                if (payload && payload.rowid !== undefined) {
+                    row.getData().__rowid__ = payload.rowid;
+                }
+                this.dbSaving = false;
+            } catch (error) {
+                if (this.currentMedia !== mediaPath) return;
+                this.dbSaving = false;
+                this.dbSaveError = this.t('media.db_save_failed');
+                ErrorHandler.handle(`save SQLite cell ${mediaPath}`, error);
             }
         },
 

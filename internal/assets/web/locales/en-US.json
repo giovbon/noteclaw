@@ -281,7 +281,10 @@
     "db_no_tables": "No tables or views found in this database.",
     "db_empty_table": "Empty table",
     "db_table": "Table",
-    "db_readonly": "Read-only"
+    "db_readonly": "Read-only",
+    "db_edit_hint": "Click a cell to edit",
+    "db_saving": "Saving...",
+    "db_save_failed": "Failed to save the change"
   },
   "move": {
     "failed_note": "Failed to move note.",

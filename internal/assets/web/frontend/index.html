@@ -3144,7 +3144,7 @@
                                     </div>
                                 </template>
                                 
-                                <!-- SQLite database (read-only, server-paginated) -->
+                                <!-- SQLite database (server-paginated; tables editable by rowid) -->
                                 <template x-if="currentMediaType === 'database'">
                                     <div 
                                         class="flex flex-col flex-1 w-full min-w-0 min-h-0 self-stretch"
@@ -3183,7 +3183,14 @@
                                                         </template>
                                                     </select>
                                                 </div>
-                                                <span class="truncate text-xs" style="color: var(--text-tertiary);" x-text="t('media.db_readonly')"></span>
+                                                <div class="flex items-center gap-3 min-w-0">
+                                                    <span class="truncate text-xs" style="color: var(--text-tertiary);" x-text="dbEditable ? t('media.db_edit_hint') : t('media.db_readonly')"></span>
+                                                    <span 
+                                                        class="truncate text-xs" 
+                                                        :style="dbSaveError ? 'color: var(--error);' : 'color: var(--text-tertiary);'"
+                                                        x-text="dbSaving ? t('media.db_saving') : (dbSaveError || '')"
+                                                    ></span>
+                                                </div>
                                             </div>
                                             <div class="flex-1 min-h-0" style="position: relative;">
                                                 <div 

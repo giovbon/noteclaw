@@ -121,9 +121,11 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /api/media/{media_path...}", s.handlePutMedia)
 	mux.HandleFunc("POST /api/upload-media", s.handleUploadMedia)
 	mux.HandleFunc("POST /api/media/move", s.handleMoveMedia)
-	// Read-only SQLite preview: schema listing + one page of rows per request.
+	// SQLite viewer: schema listing, one page of rows per request, and cell
+	// updates accepted for real tables that have a hidden rowid.
 	mux.HandleFunc("GET /api/sqlite", s.handleSQLiteTables)
 	mux.HandleFunc("GET /api/sqlite/rows", s.handleSQLiteRows)
+	mux.HandleFunc("PUT /api/sqlite/cell", s.handleSQLiteUpdateCell)
 
 	// Tags.
 	mux.HandleFunc("GET /api/tags", s.handleTags)
