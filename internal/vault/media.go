@@ -3,6 +3,7 @@ package vault
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -172,8 +173,12 @@ func (v *Vault) MediaFile(rel string) (string, bool) {
 	return abs, true
 }
 
-// MoveMedia renames a media file. It returns a user-facing error message.
+// MoveMedia renames or moves a media file. It returns a user-facing error
+// message. When the basename changes, wikilinks and relative markdown links in
+// notes are rewritten so embeds keep working.
 func (v *Vault) MoveMedia(oldRel, newRel string) string {
+	oldRel = CleanRel(oldRel)
+	newRel = CleanRel(newRel)
 	if !IsMediaExt(path.Ext(oldRel)) {
 		return "Not a valid media file"
 	}
@@ -197,8 +202,67 @@ func (v *Vault) MoveMedia(oldRel, newRel string) string {
 	if err := os.Rename(oldAbs, newAbs); err != nil {
 		return "Failed to move file"
 	}
+
+	oldName := path.Base(oldRel)
+	newName := path.Base(newRel)
+	if oldName != newName {
+		v.rewriteMediaLinks(oldRel, newRel, oldName, newName)
+	}
 	v.Invalidate()
 	return ""
+}
+
+// rewriteMediaLinks updates references to a renamed media file. It is
+// best-effort: a note that cannot be read or written is left untouched.
+func (v *Vault) rewriteMediaLinks(oldRel, newRel, oldName, newName string) {
+	oldTargets := []string{oldName, oldRel}
+	newTargets := []string{newName, newRel}
+
+	_ = filepath.WalkDir(v.root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if p == v.root {
+			return nil
+		}
+		if d.IsDir() {
+			if strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.EqualFold(filepath.Ext(d.Name()), ".md") {
+			return nil
+		}
+
+		info, statErr := d.Info()
+		if statErr != nil {
+			return nil
+		}
+		data, readErr := os.ReadFile(p)
+		if readErr != nil {
+			return nil
+		}
+
+		text := string(data)
+		updated := text
+		for i, oldTarget := range oldTargets {
+			newTarget := newTargets[i]
+			// Wikilinks, including aliases and the leading "!" used for embeds:
+			// [[old]] / ![[old]] / [[old|alias]].
+			updated = strings.ReplaceAll(updated, "[["+oldTarget+"]]", "[["+newTarget+"]]")
+			updated = strings.ReplaceAll(updated, "[["+oldTarget+"|", "[["+newTarget+"|")
+			// Relative markdown links: [label](old) and ![alt](old).
+			updated = strings.ReplaceAll(updated, "]("+oldTarget+")", "]("+newTarget+")")
+		}
+		if updated == text {
+			return nil
+		}
+		if writeErr := os.WriteFile(p, []byte(updated), info.Mode().Perm()); writeErr != nil {
+			return nil
+		}
+		return nil
+	})
 }
 
 // createdTime is the filesystem creation time where available, else mtime.

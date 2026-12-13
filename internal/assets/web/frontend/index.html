@@ -2487,12 +2487,13 @@
                             </button>
                             <input 
                                 type="text" 
-                                :value="currentNote ? currentNoteName : (currentMedia ? currentMedia.split('/').pop() : '')"
-                                @input="if (currentNote) currentNoteName = $event.target.value"
-                                @blur="if (currentNote) renameNote()"
-                                :readonly="!currentNote"
+                                :value="currentNote ? currentNoteName : (currentMedia ? currentMediaName : '')"
+                                @input="if (currentNote) currentNoteName = $event.target.value; else if (currentMedia) currentMediaName = $event.target.value"
+                                @blur="if (currentNote) renameNote(); else if (currentMedia) renameMedia()"
+                                @keydown.enter.prevent="$event.target.blur()"
+                                :readonly="!currentNote && (!currentMedia || currentMediaType === 'drawing')"
                                 class="text-xl font-semibold border-none focus:outline-none focus:ring-2 rounded px-3 py-1.5"
-                                :style="'background-color: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-primary); min-width: 150px; max-width: 300px;' + (!currentNote ? ' cursor: default; opacity: 0.9;' : '')"
+                                :style="'background-color: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-primary); min-width: 150px; max-width: 300px;' + ((!currentNote && (!currentMedia || currentMediaType === 'drawing')) ? ' cursor: default; opacity: 0.9;' : '')"
                             >
                             <!-- Undo Button (note history or drawing strokes when viewing a drawing) -->
                             <button 

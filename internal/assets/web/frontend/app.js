@@ -735,6 +735,7 @@ function noteApp() {
         
         // Media viewer state
         currentMedia: '',  // Path to current media file (kept as 'currentMedia' for compatibility)
+        currentMediaName: '',  // Editable basename shown in the title field
         currentMediaType: 'image',  // 'image', 'audio', 'video', 'document', 'data', 'drawing'
 
         // CSV/TSV viewer (Tabulator instance + load state). The grid is destroyed
@@ -1658,6 +1659,7 @@ function noteApp() {
         getValidationErrorMessage(validation, type = 'note') {
             switch (validation.error) {
                 case 'empty':
+                    if (type === 'media') return this.t('media.empty_name');
                     return type === 'note' 
                         ? this.t('notes.empty_name') 
                         : this.t('folders.invalid_name');
@@ -1672,6 +1674,7 @@ function noteApp() {
                 case 'trailing_dot_space':
                     return this.t('validation.trailing_dot_space');
                 default:
+                    if (type === 'media') return this.t('media.invalid_name');
                     return type === 'note' 
                         ? this.t('notes.invalid_name') 
                         : this.t('folders.invalid_name');
@@ -3589,6 +3592,7 @@ function noteApp() {
             this._destroyCsvTable();
             this._destroyDbTable();
             this.currentMedia = '';
+            this.currentMediaName = '';
             this.currentMediaType = 'image';
         },
         
@@ -3607,12 +3611,13 @@ function noteApp() {
             this.currentNoteName = '';
             this.noteContent = '';
             this.currentMedia = mediaPath; // Reuse currentMedia for all media
+            this.currentMediaName = mediaPath.split('/').pop();
             this.currentMediaType = mediaType || this.getMediaType(mediaPath) || 'image';
             this.shareInfo = null; // Reset share info
             this.viewMode = 'preview'; // Use preview mode to show media
             
             // Update browser tab title
-            const fileName = mediaPath.split('/').pop();
+            const fileName = this.currentMediaName;
             document.title = `${fileName} - ${this.appName}`;
             
             // Expand folder tree to show the media file
@@ -6877,6 +6882,95 @@ function noteApp() {
             }
         },
         
+        // Rename current media file (PDF, image, audio, video, data, database).
+        // Drawings are excluded because their filename drives the drawing viewer.
+        async renameMedia() {
+            if (!this.currentMedia || this.currentMediaType === 'drawing') return;
+
+            const oldPath = this.currentMedia;
+            const oldName = oldPath.split('/').pop();
+            const oldExt = oldName.includes('.') ? oldName.slice(oldName.lastIndexOf('.')) : '';
+            let newName = (this.currentMediaName || '').trim();
+
+            if (!newName) {
+                this.toast(this.t('media.empty_name'), { type: 'warning' });
+                this.currentMediaName = oldName;
+                return;
+            }
+
+            // Preserve the original media extension. Accept "Aula 1" and
+            // "Aula 1.2" and append ".pdf"; reject a different known media
+            // extension instead of silently changing the media type.
+            if (oldExt && !newName.toLowerCase().endsWith(oldExt.toLowerCase())) {
+                const hasKnownExt = this.getMediaType(newName) !== null;
+                if (hasKnownExt) {
+                    this.toast(this.t('media.extension_required', { ext: oldExt }), { type: 'warning' });
+                    this.currentMediaName = oldName;
+                    return;
+                }
+                newName += oldExt;
+            }
+
+            if (!this.getMediaType(newName)) {
+                this.toast(this.t('media.unsupported_type'), { type: 'warning' });
+                this.currentMediaName = oldName;
+                return;
+            }
+
+            const validation = FilenameValidator.validateFilename(newName);
+            if (!validation.valid) {
+                this.toast(this.getValidationErrorMessage(validation, 'media'), { type: 'warning' });
+                this.currentMediaName = oldName;
+                return;
+            }
+            newName = validation.sanitized;
+
+            const folder = oldPath.split('/').slice(0, -1).join('/');
+            const newPath = folder ? `${folder}/${newName}` : newName;
+            if (newPath === oldPath) {
+                this.currentMediaName = oldName;
+                return;
+            }
+
+            if (this.notes.some(n => n.path === newPath)) {
+                this.toast(this.t('media.already_exists', { name: newName }), { type: 'warning' });
+                this.currentMediaName = oldName;
+                return;
+            }
+
+            // Optimistic sidebar rename. Keep currentMedia pointing at the old
+            // path until the server confirms, otherwise the PDF iframe would
+            // request the new URL before the file exists.
+            this._optimisticRenameNote(oldPath, newPath);
+            this._rebuildTreeAfterMutation();
+            this.currentMediaName = newName;
+
+            try {
+                const response = await fetch('/api/media/move', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ oldPath, newPath })
+                });
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.detail || this.t('move.failed_media'));
+                }
+                this.currentMedia = newPath;
+                document.title = `${newName} - ${this.appName}`;
+                window.history.replaceState(
+                    { mediaPath: newPath },
+                    '',
+                    `/${encodeVaultPath(newPath)}`
+                );
+                this.toast(this.t('media.renamed'), { type: 'success' });
+                await this.loadNotes({ silent: true });
+            } catch (error) {
+                ErrorHandler.handle('rename media', error);
+                this.currentMediaName = oldName;
+                await this.loadNotes({ silent: true });
+            }
+        },
+
         // Delete current note
         async deleteCurrentNote() {
             if (!this.currentNote) return;
